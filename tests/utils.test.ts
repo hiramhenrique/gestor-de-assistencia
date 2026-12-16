@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseDate } from '../src/utils/dates.ts';
 import { nextId, repairDuplicateIds } from '../src/utils/ids.ts';
+import { mergeRecords, stableStringify } from '../src/lib/records.ts';
 import { formatMoneyInput, parseMoney } from '../src/utils/money.ts';
 
 test('parseMoney entende os formatos usados no sistema', () => {
@@ -34,9 +35,27 @@ test('códigos novos não repetem os existentes', () => {
 
 test('repairDuplicateIds separa registros repetidos sem perder nenhum', () => {
   const items = [{ id: 'CL-003', name: 'novo' }, { id: 'CL-003', name: 'antigo' }, { id: 'CL-002', name: 'b' }];
-  assert.deepEqual(repairDuplicateIds('CL', items), [
+  assert.deepEqual(repairDuplicateIds(items), [
     { id: 'CL-004', name: 'novo' }, { id: 'CL-003', name: 'antigo' }, { id: 'CL-002', name: 'b' },
   ]);
   const ok = [{ id: 'CL-001' }];
-  assert.equal(repairDuplicateIds('CL', ok), ok);
+  assert.equal(repairDuplicateIds(ok), ok);
+});
+
+test('código repetido de O.S. mantém o formato', () => {
+  assert.deepEqual(repairDuplicateIds([{ id: 'OS-0004' }, { id: 'OS-0004' }]).map((item) => item.id), ['OS-0005', 'OS-0004']);
+});
+
+test('stableStringify ignora a ordem dos campos', () => {
+  assert.equal(stableStringify({ b: 1, a: [{ d: 1, c: 2 }] }), stableStringify({ a: [{ c: 2, d: 1 }], b: 1 }));
+});
+
+test('mergeRecords soma sem sobrescrever e pode ser repetido', () => {
+  const current = [{ id: 'CL-001', name: 'Ana' }];
+  const incoming = [{ id: 'CL-002', name: 'Carla' }, { id: 'CL-001', name: 'Bruno' }];
+  const merged = mergeRecords(current, incoming);
+  assert.deepEqual(merged.map((item) => item.name).sort(), ['Ana', 'Bruno', 'Carla']);
+  assert.equal(new Set(merged.map((item) => item.id)).size, 3);
+  assert.equal(merged.find((item) => item.id === 'CL-001')?.name, 'Ana');
+  assert.equal(mergeRecords(merged, incoming).length, 3);
 });

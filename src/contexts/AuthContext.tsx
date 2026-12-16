@@ -1,176 +1,138 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  setPersistence,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+  type User as FirebaseUser,
+} from 'firebase/auth';
+import { doc, setDoc } from 'firebase/firestore';
 import type { User, RegisterFormData } from '../types/auth';
+import { auth, db } from '../lib/firebase';
+import { findLocalAccount } from '../lib/localImport';
+import { closeUserData } from '../lib/userData';
 
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
+  /** Verdadeiro até o Firebase dizer se já existe uma sessão aberta. */
+  isLoading: boolean;
   login: (email: string, password: string, remember: boolean) => Promise<void>;
   register: (data: RegisterFormData) => Promise<void>;
-  logout: () => void;
+  resetPassword: (email: string) => Promise<void>;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
-interface StoredUser extends User {
-  password: string;
+const ERROR_MESSAGES: Record<string, string> = {
+  'auth/invalid-credential': 'E-mail ou senha inválidos.',
+  'auth/user-not-found': 'E-mail ou senha inválidos.',
+  'auth/wrong-password': 'E-mail ou senha inválidos.',
+  'auth/invalid-email': 'E-mail inválido.',
+  'auth/user-disabled': 'Esta conta foi desativada.',
+  'auth/email-already-in-use': 'Este e-mail já tem uma conta na nuvem. Entre com a senha dela ou use "Esqueci a senha".',
+  'auth/weak-password': 'A senha precisa ter pelo menos 6 caracteres.',
+  'auth/too-many-requests': 'Muitas tentativas. Aguarde alguns minutos e tente de novo.',
+  'auth/network-request-failed': 'Sem conexão com a internet. Verifique e tente de novo.',
+};
+
+function getErrorCode(error: unknown): string {
+  return (error as { code?: string } | null)?.code ?? '';
 }
 
-const USERS_KEY = 'at_users';
-const SESSION_KEY = 'at_session';
-
-function getAuthErrorCode(error: unknown): string {
-  if (typeof error === 'object' && error !== null && 'code' in error) {
-    const code = (error as { code?: string }).code;
-    return code || '';
-  }
-  return '';
+function toFriendlyError(error: unknown): Error {
+  const code = getErrorCode(error);
+  if (!ERROR_MESSAGES[code]) console.error('Erro de autenticação:', error);
+  return new Error(ERROR_MESSAGES[code] ?? `Não foi possível concluir${code ? ` (${code})` : ''}. Tente novamente.`);
 }
 
-function getAuthErrorMessage(error: unknown): string {
-  if (typeof error === 'object' && error !== null && 'message' in error) {
-    const message = (error as { message?: string }).message;
-    return message || '';
-  }
-  return '';
-}
-
-function readStoredUsers(): StoredUser[] {
-  try {
-    const raw = localStorage.getItem(USERS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed as StoredUser[] : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeStoredUsers(users: StoredUser[]) {
-  localStorage.setItem(USERS_KEY, JSON.stringify(users));
-}
-
-function readSessionUserId(): string | null {
-  const localSession = localStorage.getItem(SESSION_KEY);
-  if (localSession) return localSession;
-  return sessionStorage.getItem(SESSION_KEY);
-}
-
-function writeSessionUserId(userId: string, remember: boolean) {
-  sessionStorage.removeItem(SESSION_KEY);
-  localStorage.removeItem(SESSION_KEY);
-  if (remember) {
-    localStorage.setItem(SESSION_KEY, userId);
-    return;
-  }
-  sessionStorage.setItem(SESSION_KEY, userId);
-}
-
-function clearSessionUserId() {
-  localStorage.removeItem(SESSION_KEY);
-  sessionStorage.removeItem(SESSION_KEY);
+function toUser(firebaseUser: FirebaseUser, fullName = firebaseUser.displayName ?? ''): User {
+  return {
+    id: firebaseUser.uid,
+    fullName: fullName || firebaseUser.email || 'Usuário',
+    email: firebaseUser.email ?? '',
+  };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    const sessionUserId = readSessionUserId();
-    if (!sessionUserId) {
-      setUser(null);
-      return;
-    }
+  useEffect(() => onAuthStateChanged(auth, (firebaseUser) => {
+    if (!firebaseUser) closeUserData();
+    setUser(firebaseUser ? toUser(firebaseUser) : null);
+    setIsLoading(false);
+  }), []);
 
-    const users = readStoredUsers();
-    const currentUser = users.find((item) => item.id === sessionUserId);
-    if (!currentUser) {
-      clearSessionUserId();
-      setUser(null);
-      return;
-    }
-
-    const { password: _password, ...safeUser } = currentUser;
-    void _password;
-    setUser(safeUser);
-  }, []);
+  const createAccount = async (email: string, password: string, profile: { fullName: string } & Record<string, unknown>) => {
+    const { user: created } = await createUserWithEmailAndPassword(auth, email, password);
+    await updateProfile(created, { displayName: profile.fullName });
+    setUser(toUser(created, profile.fullName));
+    void setDoc(doc(db, 'lojas', created.uid), { ...profile, email, createdAt: new Date().toISOString() })
+      .catch((error) => console.error('Erro ao salvar o perfil:', error));
+  };
 
   const login = async (email: string, password: string, remember: boolean) => {
+    const normalizedEmail = email.trim().toLowerCase();
     try {
-      const users = readStoredUsers();
-      const normalizedEmail = email.trim().toLowerCase();
-      const found = users.find((item) => item.email.trim().toLowerCase() === normalizedEmail && item.password === password);
+      await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
+      await signInWithEmailAndPassword(auth, normalizedEmail, password);
+    } catch (error) {
+      // Conta que só existia neste navegador: cria na nuvem com o mesmo e-mail e senha.
+      const localAccount = ['auth/invalid-credential', 'auth/user-not-found'].includes(getErrorCode(error))
+        ? findLocalAccount(normalizedEmail, password)
+        : null;
+      if (!localAccount) throw toFriendlyError(error);
 
-      if (!found) {
-        throw new Error('E-mail ou senha inválidos.');
+      try {
+        await createAccount(normalizedEmail, password, { fullName: localAccount.fullName || normalizedEmail });
+      } catch (createError) {
+        throw toFriendlyError(createError);
       }
-
-      writeSessionUserId(found.id, remember);
-      const { password: _password, ...safeUser } = found;
-      void _password;
-      setUser(safeUser);
-      return;
-    } catch (error: unknown) {
-      const code = getAuthErrorCode(error);
-      const rawMessage = getAuthErrorMessage(error);
-
-      if (error instanceof Error && error.message) {
-        throw error;
-      }
-
-      console.error('Erro de login local:', { code, rawMessage, error });
-      throw new Error(code ? `Não foi possível entrar (${code}).` : 'Não foi possível entrar. Tente novamente.');
     }
   };
 
   const register = async (data: RegisterFormData) => {
     try {
-      const users = readStoredUsers();
-      const sanitizedCpf = data.cpf.replace(/\D/g, '');
-      const normalizedEmail = data.email.trim().toLowerCase();
-
-      if (users.some((item) => item.email.trim().toLowerCase() === normalizedEmail)) {
-        throw new Error('Este e-mail já está cadastrado.');
-      }
-
-      if (users.some((item) => item.cpf === sanitizedCpf)) {
-        throw new Error('Este CPF já está cadastrado.');
-      }
-
-      const profile: StoredUser = {
-        id: crypto.randomUUID(),
+      await setPersistence(auth, browserLocalPersistence);
+      await createAccount(data.email.trim().toLowerCase(), data.password, {
         fullName: data.fullName,
-        email: normalizedEmail,
-        cpf: sanitizedCpf,
+        cpf: data.cpf.replace(/\D/g, ''),
         phone: data.phone,
-        createdAt: new Date().toISOString(),
-        password: data.password,
-      };
-
-      writeStoredUsers([profile, ...users]);
-      writeSessionUserId(profile.id, true);
-
-      const { password: _password, ...safeUser } = profile;
-      void _password;
-      setUser(safeUser);
-      return;
-    } catch (error: unknown) {
-      const code = getAuthErrorCode(error);
-      if (error instanceof Error && error.message) {
-        throw error;
-      }
-
-      const rawMessage = getAuthErrorMessage(error);
-      console.error('Erro de cadastro local:', { code, rawMessage, error });
-      throw new Error(code ? `Não foi possível cadastrar (${code}).` : 'Não foi possível cadastrar. Tente novamente.');
+        address: {
+          cep: data.cep,
+          street: data.street,
+          number: data.number,
+          complement: data.complement,
+          neighborhood: data.neighborhood,
+          city: data.city,
+          state: data.state,
+        },
+      });
+    } catch (error) {
+      throw toFriendlyError(error);
     }
   };
 
-  const logout = async () => {
-    clearSessionUserId();
-    setUser(null);
+  const resetPassword = async (email: string) => {
+    try {
+      await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+    } catch (error) {
+      // Não revela quais e-mails têm conta.
+      if (getErrorCode(error) !== 'auth/user-not-found') throw toFriendlyError(error);
+    }
   };
 
+  const logout = () => signOut(auth);
+
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated: !!user, login, register, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, login, register, resetPassword, logout }}>
       {children}
     </AuthContext.Provider>
   );

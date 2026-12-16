@@ -14,10 +14,10 @@ import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
 import type { ModuleId } from '../../types/app';
 import { useAuth } from '../../contexts/AuthContext';
-import { saveOrders, subscribeOrders, type OrderPriority, type OrderStatus, type ServiceOrder } from './ordersData';
-import { loadClients, type ClientRecord } from './clientsData';
-import { loadEmployees, type EmployeeRecord } from './employeesData';
-import { buildPublicStatusUrl, savePublicStatus } from './publicStatus';
+import { removeOrder, saveOrders, subscribeOrders, type OrderPriority, type OrderStatus, type ServiceOrder } from './ordersData';
+import { subscribeClients, type ClientRecord } from './clientsData';
+import { subscribeEmployees, type EmployeeRecord } from './employeesData';
+import { buildPublicStatusUrl, removePublicStatus, savePublicStatus } from './publicStatus';
 import { formatMoneyInput, parseMoney } from '../../utils/money';
 
 const statusStyles: Record<OrderStatus, string> = {
@@ -86,12 +86,14 @@ export default function OrdensPage({ onNavigate }: OrdensPageProps) {
       });
     });
 
-    Promise.all([loadClients(user.id), loadEmployees(user.id)]).then(([nextClients, nextEmployees]) => {
-      setClients(nextClients);
-      setEmployees(nextEmployees);
-    });
+    const unsubscribeClients = subscribeClients(user.id, setClients);
+    const unsubscribeEmployees = subscribeEmployees(user.id, setEmployees);
 
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      unsubscribeClients();
+      unsubscribeEmployees();
+    };
   }, [user?.id]);
 
   const selectedClientFromDraft = clients.find((client) => client.name.toLowerCase() === draft.client.trim().toLowerCase());
@@ -254,7 +256,6 @@ export default function OrdensPage({ onNavigate }: OrdensPageProps) {
           orderId: savedOrderId,
           client: baseOrder.client,
           device: baseOrder.device,
-          phone: baseOrder.phone,
           status: baseOrder.status,
           updatedAt: new Date().toISOString(),
           shareUrl: buildPublicStatusUrl(baseOrder.publicStatusId || savedOrderId, savedOrderId),
@@ -273,7 +274,8 @@ export default function OrdensPage({ onNavigate }: OrdensPageProps) {
     if (!selectedOrder) return;
     const next = orders.filter((order) => order.id !== selectedOrder.id);
     setOrders(next);
-    await saveOrders(user?.id, next);
+    await removeOrder(user?.id, selectedOrder.id);
+    if (selectedOrder.publicStatusId) void removePublicStatus(selectedOrder.publicStatusId);
     setSelectedId(null);
     setShowDeleteConfirm(false);
   };

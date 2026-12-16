@@ -6,9 +6,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import type { ModuleId } from '../../types/app';
-import { loadClients, type ClientRecord } from './clientsData';
-import { loadOrders, type ServiceOrder } from './ordersData';
-import { loadUserCollection } from '../../lib/userData';
+import { subscribeClients, type ClientRecord } from './clientsData';
+import { subscribeOrders, type ServiceOrder } from './ordersData';
+import { subscribeUserCollection } from '../../lib/userData';
 
 interface StockSummaryItem {
   id: string;
@@ -83,15 +83,14 @@ export default function HomePage({ onNavigate, userName }: HomePageProps) {
 
   useEffect(() => {
     if (!user?.id) return;
-    Promise.all([
-      loadOrders(user.id),
-      loadClients(user.id),
-      loadUserCollection<StockSummaryItem>(user.id, 'estoque'),
-    ]).then(([nextOrders, nextClients, nextStock]) => {
-      setOrders(nextOrders);
-      setClients(nextClients);
-      setMissingStockItems(nextStock.filter((item) => item.quantity === 0).length);
-    });
+    const subscriptions = [
+      subscribeOrders(user.id, setOrders),
+      subscribeClients(user.id, setClients),
+      subscribeUserCollection<StockSummaryItem>(user.id, 'estoque', (items) => {
+        setMissingStockItems(items.filter((item) => item.quantity === 0).length);
+      }),
+    ];
+    return () => subscriptions.forEach((unsubscribe) => unsubscribe());
   }, [user?.id]);
 
   const metrics = useMemo(() => {

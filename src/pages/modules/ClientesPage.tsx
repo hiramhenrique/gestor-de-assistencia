@@ -5,7 +5,7 @@ import Modal from '../../components/ui/Modal';
 import { useAuth } from '../../contexts/AuthContext';
 import { normalizePhone, isValidPhone } from '../../utils/masks';
 import { nextId } from '../../utils/ids';
-import { loadClients, saveClients, type ClientRecord } from './clientsData';
+import { removeClient, saveClients, subscribeClients, type ClientRecord } from './clientsData';
 
 export default function ClientesPage() {
   const { user } = useAuth();
@@ -21,7 +21,7 @@ export default function ClientesPage() {
 
   useEffect(() => {
     if (!user?.id) return;
-    loadClients(user.id).then((items) => {
+    return subscribeClients(user.id, (items) => {
       setClients(items);
       setSelectedId((current) => current ?? items[0]?.id ?? null);
     });
@@ -86,7 +86,7 @@ export default function ClientesPage() {
     if (!selectedClient) return;
     const next = clients.filter((client) => client.id !== selectedClient.id);
     setClients(next);
-    await saveClients(user?.id, next);
+    await removeClient(user?.id, selectedClient.id);
     setSelectedId(null);
     setConfirmDelete(false);
   };

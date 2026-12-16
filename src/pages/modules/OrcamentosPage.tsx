@@ -5,8 +5,8 @@ import Modal from '../../components/ui/Modal';
 import { useAuth } from '../../contexts/AuthContext';
 import { getWhatsAppTarget } from '../../utils/masks';
 import { formatMoneyInput, parseMoney } from '../../utils/money';
-import { loadClients, type ClientRecord } from './clientsData';
-import { loadOrcamentos, saveOrcamentos, type BudgetCategory, type BudgetItem } from './orcamentosData';
+import { subscribeClients, type ClientRecord } from './clientsData';
+import { removeOrcamento, saveOrcamentos, subscribeOrcamentos, type BudgetCategory, type BudgetItem } from './orcamentosData';
 
 function toCurrency(value: number) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
@@ -39,10 +39,8 @@ export default function OrcamentosPage() {
 
   useEffect(() => {
     if (!user?.id) return;
-    Promise.all([loadOrcamentos(user.id), loadClients(user.id)]).then(([savedItems, savedClients]) => {
-      setItems(savedItems);
-      setClients(savedClients);
-    });
+    const subscriptions = [subscribeOrcamentos(user.id, setItems), subscribeClients(user.id, setClients)];
+    return () => subscriptions.forEach((unsubscribe) => unsubscribe());
   }, [user?.id]);
 
   const itemsByCategory = useMemo(() => {
@@ -154,7 +152,7 @@ export default function OrcamentosPage() {
     if (!itemToDelete) return;
     const next = items.filter((item) => item.id !== itemToDelete.id);
     setItems(next);
-    await saveOrcamentos(user?.id, next);
+    await removeOrcamento(user?.id, itemToDelete.id);
     setSelectedItemIds((current) => current.filter((id) => id !== itemToDelete.id));
     setShowDeleteConfirm(false);
     setItemToDelete(null);

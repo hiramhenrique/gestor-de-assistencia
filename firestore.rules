@@ -2,9 +2,27 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // Dados da loja: só a própria conta lê e grava.
+    match /lojas/{userId} {
+      allow read, write: if isOwner(userId);
+
+      match /{colecao}/{registro} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // Acompanhamento enviado ao cliente: abre só com o link exato, sem listar os demais.
     match /public-status/{statusId} {
-      allow read: if true;
-      allow create, update, delete: if true;
+      allow get: if true;
+      allow create: if isOwner(request.resource.data.ownerId);
+      // Registros antigos não têm dono; a primeira atualização da loja define.
+      allow update: if isOwner(request.resource.data.ownerId)
+        && (!('ownerId' in resource.data) || resource.data.ownerId == request.auth.uid);
+      allow delete: if resource != null && 'ownerId' in resource.data && isOwner(resource.data.ownerId);
     }
 
     match /{document=**} {

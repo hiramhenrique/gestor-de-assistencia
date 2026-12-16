@@ -9,10 +9,10 @@ import FormulariosPageComponent from './FormulariosPage';
 import OrcamentosPageComponent from './OrcamentosPage';
 import BackupPageComponent from './BackupPage';
 import { useAuth } from '../../contexts/AuthContext';
-import { loadOrders, saveOrders, subscribeOrders, type OrderStatus, type ServiceOrder } from './ordersData';
+import { saveOrders, subscribeOrders, type OrderStatus, type ServiceOrder } from './ordersData';
 import { buildPublicStatusUrl, savePublicStatus } from './publicStatus';
 import { getWhatsAppTarget } from '../../utils/masks';
-import { loadUserCollection, saveUserCollection } from '../../lib/userData';
+import { removeUserRecord, saveUserCollection, subscribeUserCollection } from '../../lib/userData';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
 import MoneyInput from '../../components/ui/MoneyInput';
@@ -70,7 +70,7 @@ export function EstoquePage() {
 
   useEffect(() => {
     if (!user?.id) return;
-    void loadUserCollection<StockItem>(user.id, 'estoque').then((items) => setProducts(items));
+    return subscribeUserCollection<StockItem>(user.id, 'estoque', setProducts);
   }, [user?.id]);
 
   const saveProducts = (next: StockItem[]) => {
@@ -119,7 +119,8 @@ export function EstoquePage() {
   };
 
   const removeProduct = (id: string) => {
-    saveProducts(products.filter((item) => item.id !== id));
+    if (user?.id) void removeUserRecord(user.id, 'estoque', id);
+    setProducts((current) => current.filter((item) => item.id !== id));
     setProductToRemove(null);
   };
 
@@ -484,19 +485,21 @@ export function OrcamentosPage() {
   return <OrcamentosPageComponent />;
 }
 
+interface Sale {
+  id: string;
+  createdAt: string;
+  items: Array<{ id: string; name: string; quantity: number; unitPrice: number }>;
+  paymentMethod: string;
+  discount: number;
+  subtotal: number;
+  total: number;
+  printed: boolean;
+}
+
 export function VendasPage() {
   const { user } = useAuth();
   const [stock, setStock] = useState<StockItem[]>([]);
-  const [saleHistory, setSaleHistory] = useState<Array<{
-    id: string;
-    createdAt: string;
-    items: Array<{ id: string; name: string; quantity: number; unitPrice: number }>;
-    paymentMethod: string;
-    discount: number;
-    subtotal: number;
-    total: number;
-    printed: boolean;
-  }>>([]);
+  const [saleHistory, setSaleHistory] = useState<Sale[]>([]);
   const [selectedProductId, setSelectedProductId] = useState('');
   const [productSearch, setProductSearch] = useState('');
   const [quantity, setQuantity] = useState(1);
@@ -508,12 +511,11 @@ export function VendasPage() {
 
   useEffect(() => {
     if (!user?.id) return;
-    void loadUserCollection<StockItem>(user.id, 'estoque').then((items) => {
-      setStock(items);
-    });
-    void loadUserCollection<{ id: string; createdAt: string; items: Array<{ id: string; name: string; quantity: number; unitPrice: number }>; paymentMethod: string; discount: number; subtotal: number; total: number; printed: boolean }>(user.id, 'vendas').then((items) => {
-      setSaleHistory(items);
-    });
+    const subscriptions = [
+      subscribeUserCollection<StockItem>(user.id, 'estoque', setStock),
+      subscribeUserCollection<Sale>(user.id, 'vendas', setSaleHistory),
+    ];
+    return () => subscriptions.forEach((unsubscribe) => unsubscribe());
   }, [user?.id]);
 
   const availableProducts = stock.filter((item) => item.quantity > 0);
@@ -959,14 +961,7 @@ const getOrderCashDate = (order: ServiceOrder) => (isPaidOrder(order) && order.p
 export function FluxoCaixaPage() {
   const { user } = useAuth();
   const [orders, setOrders] = useState<ServiceOrder[]>([]);
-  const [sales, setSales] = useState<Array<{
-    id: string;
-    createdAt: string;
-    total: number;
-    discount: number;
-    paymentMethod: string;
-    items: Array<{ id: string; name: string; quantity: number; unitPrice: number }>;
-  }>>([]);
+  const [sales, setSales] = useState<Sale[]>([]);
   const [manualExpenses, setManualExpenses] = useState<Expense[]>([]);
   const [expenseToRemove, setExpenseToRemove] = useState<Expense | null>(null);
   const [expenseError, setExpenseError] = useState('');
@@ -1015,19 +1010,16 @@ export function FluxoCaixaPage() {
   useEffect(() => {
     if (!user?.id) return;
 
-    Promise.all([
-      loadOrders(user.id),
-      loadUserCollection<{ id: string; createdAt: string; total: number; discount: number; paymentMethod: string; items: Array<{ id: string; name: string; quantity: number; unitPrice: number }> }>(user.id, 'vendas'),
-      loadUserCollection<Expense>(user.id, 'despesas'),
-    ]).then(([nextOrders, nextSales, nextExpenses]) => {
-      setManualExpenses(nextExpenses);
-      setOrders(nextOrders);
-      setSales(nextSales.map((sale) => ({
+    const subscriptions = [
+      subscribeOrders(user.id, setOrders),
+      subscribeUserCollection<Expense>(user.id, 'despesas', setManualExpenses),
+      subscribeUserCollection<Sale>(user.id, 'vendas', (items) => setSales(items.map((sale) => ({
         ...sale,
         total: Number(sale.total) || 0,
         discount: Number(sale.discount) || 0,
-      })));
-    });
+      })))),
+    ];
+    return () => subscriptions.forEach((unsubscribe) => unsubscribe());
   }, [user?.id]);
 
   const formatCurrency = (value: number) => new Intl.NumberFormat('pt-BR', {
@@ -1118,6 +1110,13 @@ export function FluxoCaixaPage() {
     if (!user?.id) return;
     setManualExpenses(next);
     void saveUserCollection(user.id, 'despesas', next);
+  };
+
+  const removeExpense = (id: string) => {
+    if (!user?.id) return;
+    setManualExpenses((current) => current.filter((item) => item.id !== id));
+    void removeUserRecord(user.id, 'despesas', id);
+    setExpenseToRemove(null);
   };
 
   const addExpense = () => {
@@ -1404,7 +1403,7 @@ export function FluxoCaixaPage() {
           <p className="text-sm text-gray-600 dark:text-gray-300">Excluir a despesa {expenseToRemove.label} de {formatCurrency(expenseToRemove.value)}?</p>
           <div className="mt-4 flex gap-2">
             <Button variant="secondary" onClick={() => setExpenseToRemove(null)}>Cancelar</Button>
-            <Button onClick={() => { saveExpenses(manualExpenses.filter((item) => item.id !== expenseToRemove.id)); setExpenseToRemove(null); }}>Sim, excluir</Button>
+            <Button onClick={() => { removeExpense(expenseToRemove.id); }}>Sim, excluir</Button>
           </div>
         </Modal>
       )}
@@ -1447,7 +1446,6 @@ export function AcompanhamentoPage() {
         orderId: target.id,
         client: target.client,
         device: target.device,
-        phone: target.phone,
         status: target.status,
         updatedAt: new Date().toISOString(),
         shareUrl: buildPublicStatusUrl(target.publicStatusId || target.id, target.id),
@@ -1498,7 +1496,6 @@ export function AcompanhamentoPage() {
           orderId: trackedOrder.id,
           client: trackedOrder.client,
           device: trackedOrder.device,
-          phone: trackedOrder.phone,
           status: trackedOrder.status,
           updatedAt: new Date().toISOString(),
           shareUrl,

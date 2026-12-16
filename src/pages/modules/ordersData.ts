@@ -1,3 +1,5 @@
+import { removeUserRecord, saveUserCollection, subscribeUserCollection } from '../../lib/userData';
+
 export type OrderStatus = 'Em análise' | 'Aguardando aprovação' | 'Aguardando peça' | 'Em andamento' | 'Concluída';
 export type OrderPriority = 'Baixa' | 'Média' | 'Alta' | 'Urgente';
 
@@ -29,20 +31,16 @@ export interface ServiceOrder {
   technicianId: string;
 }
 
-import { loadUserCollection, saveUserCollection, subscribeUserCollection } from '../../lib/userData';
-
-export const initialOrders: ServiceOrder[] = [];
-
-export async function loadOrders(userId?: string): Promise<ServiceOrder[]> {
-  if (!userId) return initialOrders;
-  return loadUserCollection<ServiceOrder>(userId, 'ordens');
-}
-
-export async function saveOrders(userId: string | undefined, orders: ServiceOrder[]) {
-  if (!userId) return;
-  return saveUserCollection(userId, 'ordens', orders);
-}
-
-export function subscribeOrders(userId: string, onChange: (orders: ServiceOrder[]) => void) {
+export function subscribeOrders(userId: string, onChange: (items: ServiceOrder[]) => void) {
   return subscribeUserCollection<ServiceOrder>(userId, 'ordens', onChange);
+}
+
+export async function saveOrders(userId: string | undefined, items: ServiceOrder[]) {
+  if (!userId) return;
+  return saveUserCollection(userId, 'ordens', items);
+}
+
+export async function removeOrder(userId: string | undefined, id: string) {
+  if (!userId) return;
+  return removeUserRecord(userId, 'ordens', id);
 }

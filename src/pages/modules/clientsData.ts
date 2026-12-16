@@ -1,3 +1,5 @@
+import { removeUserRecord, saveUserCollection, subscribeUserCollection } from '../../lib/userData';
+
 export interface ClientRecord {
   id: string;
   name: string;
@@ -8,20 +10,16 @@ export interface ClientRecord {
   notes: string;
 }
 
-import { repairDuplicateIds } from '../../utils/ids';
-import { loadUserCollection, saveUserCollection } from '../../lib/userData';
-
-export const initialClients: ClientRecord[] = [];
-
-export async function loadClients(userId?: string): Promise<ClientRecord[]> {
-  if (!userId) return initialClients;
-  const items = await loadUserCollection<ClientRecord>(userId, 'clientes');
-  const repaired = repairDuplicateIds('CL', items);
-  if (repaired !== items) await saveUserCollection(userId, 'clientes', repaired);
-  return repaired;
+export function subscribeClients(userId: string, onChange: (items: ClientRecord[]) => void) {
+  return subscribeUserCollection<ClientRecord>(userId, 'clientes', onChange);
 }
 
-export async function saveClients(userId: string | undefined, clients: ClientRecord[]) {
+export async function saveClients(userId: string | undefined, items: ClientRecord[]) {
   if (!userId) return;
-  return saveUserCollection(userId, 'clientes', clients);
+  return saveUserCollection(userId, 'clientes', items);
+}
+
+export async function removeClient(userId: string | undefined, id: string) {
+  if (!userId) return;
+  return removeUserRecord(userId, 'clientes', id);
 }

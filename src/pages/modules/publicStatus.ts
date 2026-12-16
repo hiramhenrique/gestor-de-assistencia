@@ -1,5 +1,5 @@
 import { deleteDoc, doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { auth, db } from '../../lib/firebase';
 import type { OrderStatus } from './ordersData';
 
 export const statusSequence: OrderStatus[] = ['Em análise', 'Aguardando aprovação', 'Aguardando peça', 'Em andamento', 'Concluída'];
@@ -9,7 +9,6 @@ export interface PublicOrderStatusData {
   orderId: string;
   client: string;
   device: string;
-  phone: string;
   status: OrderStatus;
   updatedAt: string;
   shareUrl: string;
@@ -73,6 +72,7 @@ export async function savePublicStatus(data: PublicOrderStatusData) {
     await setDoc(ref, {
       ...data,
       statusId: data.statusId || data.orderId,
+      ownerId: auth.currentUser?.uid,
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {

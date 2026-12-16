@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { useAuth } from './contexts/AuthContext';
+import LoadingScreen from './components/LoadingScreen';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
@@ -9,7 +10,7 @@ import PublicOrderStatusPage from './pages/modules/PublicOrderStatusPage';
 type View = 'login' | 'register';
 
 export default function App() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
   const [view, setView] = useState<View>('login');
   const statusParams = new URLSearchParams(window.location.search);
 
@@ -22,7 +23,9 @@ export default function App() {
       <Route
         path="*"
         element={
-          isAuthenticated ? (
+          isLoading ? (
+            <LoadingScreen message="Abrindo o sistema..." />
+          ) : isAuthenticated ? (
             <DashboardPage />
           ) : view === 'register' ? (
             <RegisterPage onNavigateToLogin={() => setView('login')} />

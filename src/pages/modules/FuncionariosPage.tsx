@@ -5,11 +5,11 @@ import Modal from '../../components/ui/Modal';
 import { useAuth } from '../../contexts/AuthContext';
 import { normalizePhone } from '../../utils/masks';
 import { nextId } from '../../utils/ids';
-import { initialEmployees, loadEmployees, saveEmployees, type EmployeeRecord } from './employeesData';
+import { removeEmployee, saveEmployees, subscribeEmployees, type EmployeeRecord } from './employeesData';
 
 export default function FuncionariosPage() {
   const { user } = useAuth();
-  const [employees, setEmployees] = useState(initialEmployees);
+  const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [query, setQuery] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
@@ -20,7 +20,7 @@ export default function FuncionariosPage() {
 
   useEffect(() => {
     if (!user?.id) return;
-    loadEmployees(user.id).then((items) => {
+    return subscribeEmployees(user.id, (items) => {
       setEmployees(items);
       setSelectedId((current) => current ?? items[0]?.id ?? null);
     });
@@ -66,7 +66,7 @@ export default function FuncionariosPage() {
     if (!selectedEmployee) return;
     const next = employees.filter((employee) => employee.id !== selectedEmployee.id);
     setEmployees(next);
-    await saveEmployees(user?.id, next);
+    await removeEmployee(user?.id, selectedEmployee.id);
     setSelectedId(null);
     setConfirmDelete(false);
   };

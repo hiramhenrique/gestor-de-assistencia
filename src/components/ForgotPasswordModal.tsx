@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { Mail, X, CheckCircle } from 'lucide-react';
 import Input from './ui/Input';
 import Button from './ui/Button';
+import { useAuth } from '../contexts/AuthContext';
 
 interface ForgotPasswordModalProps {
   open: boolean;
@@ -16,6 +17,8 @@ interface FormData {
 export default function ForgotPasswordModal({ open, onClose }: ForgotPasswordModalProps) {
   const [submitted, setSubmitted] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState('');
+  const [sendError, setSendError] = useState('');
+  const { resetPassword } = useAuth();
   const overlayRef = useRef<HTMLDivElement>(null);
 
   const {
@@ -46,12 +49,18 @@ export default function ForgotPasswordModal({ open, onClose }: ForgotPasswordMod
       reset();
       setSubmitted(false);
       setSubmittedEmail('');
+      setSendError('');
     }, 300);
   }
 
   const onSubmit = async ({ email }: FormData) => {
-    // TODO: chamar API de recuperação de senha aqui
-    // Ex: await authService.sendPasswordReset(email)
+    setSendError('');
+    try {
+      await resetPassword(email);
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : 'Não foi possível enviar o e-mail.');
+      return;
+    }
     setSubmittedEmail(email);
     setSubmitted(true);
   };
@@ -126,6 +135,8 @@ export default function ForgotPasswordModal({ open, onClose }: ForgotPasswordMod
                 })}
               />
 
+              {sendError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{sendError}</p>}
+
               <div className="flex gap-3 pt-1">
                 <Button type="button" variant="secondary" fullWidth onClick={handleClose}>
                   Cancelar
@@ -143,10 +154,10 @@ export default function ForgotPasswordModal({ open, onClose }: ForgotPasswordMod
               <CheckCircle className="w-8 h-8 text-green-600 dark:text-green-400" />
             </div>
             <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 mb-2">
-              E-mail enviado!
+              Confira seu e-mail
             </h2>
             <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed mb-1">
-              As instruções para redefinir sua senha foram enviadas para:
+              Se houver uma conta com este endereço, as instruções para criar uma nova senha chegam em instantes:
             </p>
             <p className="text-sm font-semibold text-violet-600 dark:text-violet-400 mb-6 break-all">
               {submittedEmail}

@@ -1,3 +1,5 @@
+import { removeUserRecord, saveUserCollection, subscribeUserCollection } from '../../lib/userData';
+
 export interface EmployeeRecord {
   id: string;
   name: string;
@@ -6,20 +8,16 @@ export interface EmployeeRecord {
   email: string;
 }
 
-import { repairDuplicateIds } from '../../utils/ids';
-import { loadUserCollection, saveUserCollection } from '../../lib/userData';
-
-export const initialEmployees: EmployeeRecord[] = [];
-
-export async function loadEmployees(userId?: string): Promise<EmployeeRecord[]> {
-  if (!userId) return initialEmployees;
-  const items = await loadUserCollection<EmployeeRecord>(userId, 'funcionarios');
-  const repaired = repairDuplicateIds('FUN', items);
-  if (repaired !== items) await saveUserCollection(userId, 'funcionarios', repaired);
-  return repaired;
+export function subscribeEmployees(userId: string, onChange: (items: EmployeeRecord[]) => void) {
+  return subscribeUserCollection<EmployeeRecord>(userId, 'funcionarios', onChange);
 }
 
-export async function saveEmployees(userId: string | undefined, employees: EmployeeRecord[]) {
+export async function saveEmployees(userId: string | undefined, items: EmployeeRecord[]) {
   if (!userId) return;
-  return saveUserCollection(userId, 'funcionarios', employees);
+  return saveUserCollection(userId, 'funcionarios', items);
+}
+
+export async function removeEmployee(userId: string | undefined, id: string) {
+  if (!userId) return;
+  return removeUserRecord(userId, 'funcionarios', id);
 }

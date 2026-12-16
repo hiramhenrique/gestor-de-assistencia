@@ -1,13 +1,19 @@
-import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
-import { getFirestore, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
+import { initializeApp, getApps } from 'firebase/app';
+import { connectAuthEmulator, getAuth } from 'firebase/auth';
+import {
+  connectFirestoreEmulator,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
 
 const defaultFirebaseConfig = {
-  apiKey: 'AIzaSyB61svIQEdiYjk8KaQu04BGCWXg6hKxZB0',
-  authDomain: 'gestor-de-assistencia.firebaseapp.com',
-  projectId: 'gestor-de-assistencia',
-  storageBucket: 'gestor-de-assistencia.firebasestorage.app',
-  messagingSenderId: '72276776870',
-  appId: '1:72276776870:web:91afa516741aae76932167',
+  apiKey: 'AIzaSyBp7arK3VLEkEskBIwMyZozkFRrNrfufN0',
+  authDomain: 'gamebox-gestor.firebaseapp.com',
+  projectId: 'gamebox-gestor',
+  storageBucket: 'gamebox-gestor.firebasestorage.app',
+  messagingSenderId: '409105053840',
+  appId: '1:409105053840:web:9f45b3d39b24db1071c015',
 };
 
 const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID || defaultFirebaseConfig.projectId;
@@ -22,19 +28,22 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID || defaultFirebaseConfig.appId,
 };
 
-let app: FirebaseApp;
-let db: Firestore;
+const app = getApps()[0] ?? initializeApp(firebaseConfig);
 
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
+const auth = getAuth(app);
+auth.languageCode = 'pt-BR';
 
-db = getFirestore(app);
+// O cache local mantém o sistema funcionando sem internet e envia as alterações quando a conexão volta.
+const db = initializeFirestore(app, {
+  ignoreUndefinedProperties: true,
+  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+});
 
-if (import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true') {
+// O simulador só vale em localhost, para nunca ser ativado no site publicado.
+const isLocalhost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+if (isLocalhost && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true') {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
 }
 
-export { app, db };
+export { auth, db };
