@@ -1,4 +1,4 @@
-export type UserCollectionName = 'clientes' | 'funcionarios' | 'ordens' | 'formularios' | 'orcamentos' | 'estoque' | 'vendas';
+export type UserCollectionName = 'clientes' | 'funcionarios' | 'ordens' | 'formularios' | 'orcamentos' | 'estoque' | 'vendas' | 'despesas';
 
 const USER_DATA_UPDATED_EVENT = 'user-data-updated';
 

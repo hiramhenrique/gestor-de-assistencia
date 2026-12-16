@@ -4,6 +4,7 @@ import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
 import { useAuth } from '../../contexts/AuthContext';
 import { normalizePhone, isValidPhone } from '../../utils/masks';
+import { nextId } from '../../utils/ids';
 import { loadClients, saveClients, type ClientRecord } from './clientsData';
 
 export default function ClientesPage() {
@@ -15,6 +16,7 @@ export default function ClientesPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const [phoneError, setPhoneError] = useState('');
   const [draft, setDraft] = useState({ name: '', phone: '', email: '', cpf: '', address: '', notes: '' });
 
   useEffect(() => {
@@ -36,6 +38,7 @@ export default function ClientesPage() {
   const handleSave = async () => {
     const normalizedPhone = normalizePhone(draft.phone);
     if (draft.phone && !isValidPhone(normalizedPhone)) {
+      setPhoneError('Telefone incompleto. Use DDD + número ou deixe em branco.');
       return;
     }
 
@@ -60,7 +63,7 @@ export default function ClientesPage() {
       setSelectedId(selectedClient.id);
     } else {
       const newClient: ClientRecord = {
-        id: `CL-${String(clients.length + 1).padStart(3, '0')}`,
+        id: nextId('CL', clients),
         name: draft.name || 'Cliente sem nome',
         phone: safePhone,
         email: draft.email || 'Não informado',
@@ -91,12 +94,13 @@ export default function ClientesPage() {
   const openEdit = (client: ClientRecord) => {
     setDraft({
       name: client.name,
-      phone: client.phone,
+      phone: client.phone === 'Não informado' ? '' : client.phone,
       email: client.email,
       cpf: client.cpf,
       address: client.address,
       notes: client.notes,
     });
+    setPhoneError('');
     setSelectedId(client.id);
     setIsEditing(true);
     setShowForm(true);
@@ -119,7 +123,7 @@ export default function ClientesPage() {
             <h2 className="mt-1 text-xl font-bold text-gray-900 dark:text-gray-100">Cadastro simples e rápido</h2>
           </div>
           <div className="flex gap-2 flex-wrap">
-            <Button onClick={() => { setShowForm(true); setIsEditing(false); setDraft({ name: '', phone: '', email: '', cpf: '', address: '', notes: '' }); }}>
+            <Button onClick={() => { setPhoneError(''); setShowForm(true); setIsEditing(false); setDraft({ name: '', phone: '', email: '', cpf: '', address: '', notes: '' }); }}>
               <PlusCircle className="h-4 w-4" /> Novo cliente
             </Button>
             <Button variant="secondary" onClick={() => setQuery('')}>
@@ -178,11 +182,12 @@ export default function ClientesPage() {
                     <span className="mb-1 block font-medium">Telefone</span>
                     <input
                       value={draft.phone}
-                      onChange={(event) => setDraft((current) => ({ ...current, phone: normalizePhone(event.target.value) }))}
+                      onChange={(event) => { setPhoneError(''); setDraft((current) => ({ ...current, phone: normalizePhone(event.target.value) })); }}
                       inputMode="numeric"
                       placeholder="(31) 99123-4567"
                       className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-blue-400 dark:border-gray-700 dark:bg-gray-800"
                     />
+                    {phoneError && <span role="alert" className="mt-1 block text-xs text-red-600 dark:text-red-400">{phoneError}</span>}
                   </label>
                 </div>
                 <div className="grid gap-3 md:grid-cols-2">

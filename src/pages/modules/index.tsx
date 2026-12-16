@@ -13,6 +13,11 @@ import { loadOrders, saveOrders, subscribeOrders, type OrderStatus, type Service
 import { buildPublicStatusUrl, savePublicStatus } from './publicStatus';
 import { getWhatsAppTarget } from '../../utils/masks';
 import { loadUserCollection, saveUserCollection } from '../../lib/userData';
+import Button from '../../components/ui/Button';
+import Modal from '../../components/ui/Modal';
+import MoneyInput from '../../components/ui/MoneyInput';
+import { parseDate } from '../../utils/dates';
+import { parseMoney } from '../../utils/money';
 
 interface StockItem {
   id: string;
@@ -68,10 +73,16 @@ export function EstoquePage() {
     void loadUserCollection<StockItem>(user.id, 'estoque').then((items) => setProducts(items));
   }, [user?.id]);
 
-  useEffect(() => {
+  const saveProducts = (next: StockItem[]) => {
     if (!user?.id) return;
-    void saveUserCollection(user.id, 'estoque', products);
-  }, [products, user?.id]);
+    setProducts(next);
+    void saveUserCollection(user.id, 'estoque', next);
+  };
+
+  const closeAddModal = () => {
+    setShowAddModal(false);
+    setDraft({ name: '', quantity: 1, costPrice: 0, salePrice: 0 });
+  };
 
   const handleAddProduct = () => {
     const cleanName = draft.name.trim();
@@ -88,13 +99,12 @@ export function EstoquePage() {
       updatedAt: new Date().toISOString(),
     };
 
-    setProducts((current) => [nextItem, ...current]);
-    setDraft({ name: '', quantity: 1, costPrice: 0, salePrice: 0 });
-    setShowAddModal(false);
+    saveProducts([nextItem, ...products]);
+    closeAddModal();
   };
 
   const updateProduct = (id: string, nextValue: Partial<StockItem>) => {
-    setProducts((current) => current.map((item) => item.id === id
+    saveProducts(products.map((item) => item.id === id
       ? { ...item, ...nextValue, updatedAt: new Date().toISOString() }
       : item));
   };
@@ -109,9 +119,11 @@ export function EstoquePage() {
   };
 
   const removeProduct = (id: string) => {
-    setProducts((current) => current.filter((item) => item.id !== id));
+    saveProducts(products.filter((item) => item.id !== id));
+    setProductToRemove(null);
   };
 
+  const [productToRemove, setProductToRemove] = useState<StockItem | null>(null);
   const [editingProduct, setEditingProduct] = useState<StockItem | null>(null);
   const [editDraft, setEditDraft] = useState({ quantity: 0, costPrice: 0, salePrice: 0 });
 
@@ -246,7 +258,7 @@ export function EstoquePage() {
 
                     <button
                       type="button"
-                      onClick={() => removeProduct(product.id)}
+                      onClick={() => setProductToRemove(product)}
                       className="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-red-50 text-sm font-bold text-red-600 transition hover:bg-red-100 dark:border-red-800 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40"
                       aria-label={`Remover ${product.name}`}
                       title="Remover produto"
@@ -284,6 +296,16 @@ export function EstoquePage() {
         )}
       </div>
 
+      {productToRemove && (
+        <Modal title="Confirmar exclusão" onClose={() => setProductToRemove(null)} size="sm">
+          <p className="text-sm text-gray-600 dark:text-gray-300">Deseja realmente excluir {productToRemove.name} do estoque?</p>
+          <div className="mt-4 flex gap-2">
+            <Button variant="secondary" onClick={() => setProductToRemove(null)}>Cancelar</Button>
+            <Button onClick={() => removeProduct(productToRemove.id)}>Sim, excluir</Button>
+          </div>
+        </Modal>
+      )}
+
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3">
           <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-gray-700 dark:bg-gray-900">
@@ -291,7 +313,7 @@ export function EstoquePage() {
               <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">Adicionar produto</h3>
               <button
                 type="button"
-                onClick={() => setShowAddModal(false)}
+                onClick={closeAddModal}
                 className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
                 aria-label="Fechar modal"
               >
@@ -313,15 +335,9 @@ export function EstoquePage() {
 
               <div>
                 <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Valor de custo</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={draft.costPrice === 0 ? '' : String(draft.costPrice)}
-                  onChange={(event) => {
-                    const raw = event.target.value.replace(',', '.');
-                    const parsed = Number(raw);
-                    setDraft((current) => ({ ...current, costPrice: raw === '' ? 0 : Number.isFinite(parsed) ? parsed : current.costPrice }));
-                  }}
+                <MoneyInput
+                  value={draft.costPrice}
+                  onValueChange={(value) => setDraft((current) => ({ ...current, costPrice: value }))}
                   className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-0 transition focus:border-emerald-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
                   placeholder="Ex: 45,00"
                 />
@@ -329,15 +345,9 @@ export function EstoquePage() {
 
               <div>
                 <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Valor de venda</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={draft.salePrice === 0 ? '' : String(draft.salePrice)}
-                  onChange={(event) => {
-                    const raw = event.target.value.replace(',', '.');
-                    const parsed = Number(raw);
-                    setDraft((current) => ({ ...current, salePrice: raw === '' ? 0 : Number.isFinite(parsed) ? parsed : current.salePrice }));
-                  }}
+                <MoneyInput
+                  value={draft.salePrice}
+                  onValueChange={(value) => setDraft((current) => ({ ...current, salePrice: value }))}
                   className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none ring-0 transition focus:border-emerald-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
                   placeholder="Ex: 89,90"
                 />
@@ -362,7 +372,7 @@ export function EstoquePage() {
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setShowAddModal(false)}
+                onClick={closeAddModal}
                 className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
               >
                 Cancelar
@@ -408,30 +418,18 @@ export function EstoquePage() {
 
               <div>
                 <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Valor de custo</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={editDraft.costPrice === 0 ? '' : String(editDraft.costPrice)}
-                  onChange={(event) => {
-                    const raw = event.target.value.replace(',', '.');
-                    const parsed = Number(raw);
-                    setEditDraft((current) => ({ ...current, costPrice: raw === '' ? 0 : Number.isFinite(parsed) ? parsed : current.costPrice }));
-                  }}
+                <MoneyInput
+                  value={editDraft.costPrice}
+                  onValueChange={(value) => setEditDraft((current) => ({ ...current, costPrice: value }))}
                   className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-emerald-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
                 />
               </div>
 
               <div>
                 <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Valor de venda</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={editDraft.salePrice === 0 ? '' : String(editDraft.salePrice)}
-                  onChange={(event) => {
-                    const raw = event.target.value.replace(',', '.');
-                    const parsed = Number(raw);
-                    setEditDraft((current) => ({ ...current, salePrice: raw === '' ? 0 : Number.isFinite(parsed) ? parsed : current.salePrice }));
-                  }}
+                <MoneyInput
+                  value={editDraft.salePrice}
+                  onValueChange={(value) => setEditDraft((current) => ({ ...current, salePrice: value }))}
                   className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-emerald-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
                 />
               </div>
@@ -502,6 +500,7 @@ export function VendasPage() {
   const [selectedProductId, setSelectedProductId] = useState('');
   const [productSearch, setProductSearch] = useState('');
   const [quantity, setQuantity] = useState(1);
+  const [saleError, setSaleError] = useState('');
   const [showSaleModal, setShowSaleModal] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('Dinheiro');
   const [discount, setDiscount] = useState(0);
@@ -520,18 +519,6 @@ export function VendasPage() {
   const availableProducts = stock.filter((item) => item.quantity > 0);
   const selectedProduct = availableProducts.find((item) => item.id === selectedProductId) ?? null;
 
-  useEffect(() => {
-    if (availableProducts.length === 0) {
-      setSelectedProductId('');
-      return;
-    }
-
-    const hasSelectedProduct = availableProducts.some((product) => product.id === selectedProductId);
-    if (!hasSelectedProduct) {
-      setSelectedProductId(availableProducts[0].id);
-    }
-  }, [availableProducts, selectedProductId]);
-
   const matchingProducts = useMemo(() => {
     const normalizedSearch = productSearch.trim().toLowerCase();
     if (!normalizedSearch) {
@@ -542,10 +529,20 @@ export function VendasPage() {
   }, [availableProducts, productSearch]);
 
   const addProductToSale = () => {
-    const product = selectedProduct ?? matchingProducts[0] ?? availableProducts[0] ?? null;
-    if (!product) return;
+    const product = selectedProduct ?? (matchingProducts.length === 1 ? matchingProducts[0] : null);
+    if (!product) {
+      setSaleError('Busque e selecione um produto da lista.');
+      return;
+    }
 
     const normalizedQty = Math.max(1, Number(quantity) || 1);
+    const alreadyInSale = saleItems.find((item) => item.id === product.id)?.quantity ?? 0;
+    if (alreadyInSale + normalizedQty > product.quantity) {
+      setSaleError(`Estoque insuficiente de ${product.name}: ${product.quantity} disponível(is)${alreadyInSale ? `, ${alreadyInSale} já na venda` : ''}.`);
+      return;
+    }
+
+    setSaleError('');
     const sellingPrice = product.salePrice ?? product.unitPrice ?? 0;
 
     setSaleItems((current) => {
@@ -569,12 +566,16 @@ export function VendasPage() {
     });
 
     setQuantity(1);
+    setProductSearch('');
+    setSelectedProductId('');
   };
+
+  const stockOf = (id: string) => stock.find((item) => item.id === id)?.quantity ?? 0;
 
   const updateSaleItem = (id: string, delta: number) => {
     setSaleItems((current) => current
       .map((item) => item.id === id
-        ? { ...item, quantity: Math.max(0, item.quantity + delta) }
+        ? { ...item, quantity: Math.min(stockOf(id), Math.max(0, item.quantity + delta)) }
         : item)
       .filter((item) => item.quantity > 0));
   };
@@ -668,7 +669,11 @@ export function VendasPage() {
                   <input
                     type="text"
                     value={productSearch}
-                    onChange={(event) => setProductSearch(event.target.value)}
+                    onChange={(event) => {
+                      setProductSearch(event.target.value);
+                      setSelectedProductId('');
+                      setSaleError('');
+                    }}
                     placeholder="Buscar produto"
                     className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 pr-10 text-sm text-gray-900 outline-none transition focus:border-green-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
                   />
@@ -720,6 +725,8 @@ export function VendasPage() {
                 />
               </div>
 
+              {saleError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{saleError}</p>}
+
               <button
                 type="button"
                 onClick={addProductToSale}
@@ -769,7 +776,8 @@ export function VendasPage() {
                         <button
                           type="button"
                           onClick={() => updateSaleItem(item.id, 1)}
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-gray-300 bg-white text-xs font-bold text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+                          disabled={item.quantity >= stockOf(item.id)}
+                          className="disabled:cursor-not-allowed disabled:opacity-40 inline-flex h-6 w-6 items-center justify-center rounded-md border border-gray-300 bg-white text-xs font-bold text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
                           aria-label={`Aumentar quantidade de ${item.name}`}
                         >
                           +
@@ -891,16 +899,9 @@ export function VendasPage() {
 
               <div>
                 <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Desconto</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={discount === 0 ? '' : String(discount)}
-                  onChange={(event) => {
-                    const raw = event.target.value.replace(',', '.');
-                    const parsed = Number(raw);
-                    const nextValue = raw === '' ? 0 : Number.isFinite(parsed) ? Math.min(parsed, subtotalValue) : discount;
-                    setDiscount(nextValue);
-                  }}
+                <MoneyInput
+                  value={discount}
+                  onValueChange={(value) => setDiscount(Math.min(value, subtotalValue))}
                   className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none transition focus:border-green-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
                   placeholder="Ex: 10,00"
                 />
@@ -943,6 +944,18 @@ export function VendasPage() {
   );
 }
 
+interface Expense {
+  id: string;
+  label: string;
+  value: number;
+  createdAt: string;
+}
+
+/** Só conta como dinheiro em caixa a O.S. concluída com pagamento registrado. */
+const isPaidOrder = (order: ServiceOrder) => order.status === 'Concluída' && typeof order.paymentReceived === 'number';
+
+const getOrderCashDate = (order: ServiceOrder) => (isPaidOrder(order) && order.paidAt) || order.createdAt || order.entryDate;
+
 export function FluxoCaixaPage() {
   const { user } = useAuth();
   const [orders, setOrders] = useState<ServiceOrder[]>([]);
@@ -954,10 +967,9 @@ export function FluxoCaixaPage() {
     paymentMethod: string;
     items: Array<{ id: string; name: string; quantity: number; unitPrice: number }>;
   }>>([]);
-  const [manualExpenses, setManualExpenses] = useState<Array<{ id: string; label: string; value: number; type: 'Garantia' | 'Prejuízo' | 'Outros' }>>([
-    { id: 'garantia-default', label: 'Garantia', value: 0, type: 'Garantia' },
-    { id: 'prejuizo-default', label: 'Prejuízo', value: 0, type: 'Prejuízo' },
-  ]);
+  const [manualExpenses, setManualExpenses] = useState<Expense[]>([]);
+  const [expenseToRemove, setExpenseToRemove] = useState<Expense | null>(null);
+  const [expenseError, setExpenseError] = useState('');
   const [expenseLabel, setExpenseLabel] = useState('');
   const [expenseValue, setExpenseValue] = useState('');
   const [selectedPeriod, setSelectedPeriod] = useState<'hoje' | '7d' | '30d' | 'mes' | 'custom'>('30d');
@@ -982,8 +994,8 @@ export function FluxoCaixaPage() {
   const matchesPeriod = (date: string | undefined) => {
     if (!date) return false;
 
-    const currentDate = new Date(date);
-    if (Number.isNaN(currentDate.getTime())) return false;
+    const currentDate = parseDate(date);
+    if (!currentDate) return false;
 
     if (selectedPeriod === 'custom') {
       const startDate = customStartDate ? new Date(`${customStartDate}T00:00:00`) : null;
@@ -1006,7 +1018,9 @@ export function FluxoCaixaPage() {
     Promise.all([
       loadOrders(user.id),
       loadUserCollection<{ id: string; createdAt: string; total: number; discount: number; paymentMethod: string; items: Array<{ id: string; name: string; quantity: number; unitPrice: number }> }>(user.id, 'vendas'),
-    ]).then(([nextOrders, nextSales]) => {
+      loadUserCollection<Expense>(user.id, 'despesas'),
+    ]).then(([nextOrders, nextSales, nextExpenses]) => {
+      setManualExpenses(nextExpenses);
       setOrders(nextOrders);
       setSales(nextSales.map((sale) => ({
         ...sale,
@@ -1021,17 +1035,8 @@ export function FluxoCaixaPage() {
     currency: 'BRL',
   }).format(value);
 
-  const parseMonetaryValue = (value: string | number | undefined) => {
-    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
-    if (!value) return 0;
-
-    const sanitized = String(value).replace(/[R$\s.]/g, '').replace(',', '.');
-    const parsed = Number(sanitized);
-    return Number.isFinite(parsed) ? parsed : 0;
-  };
-
   const filteredOrders = useMemo(
-    () => orders.filter((order) => matchesPeriod(order.createdAt)),
+    () => orders.filter((order) => matchesPeriod(getOrderCashDate(order))),
     [orders, selectedPeriod, customStartDate, customEndDate],
   );
 
@@ -1040,10 +1045,22 @@ export function FluxoCaixaPage() {
     [sales, selectedPeriod, customStartDate, customEndDate],
   );
 
-  const serviceRevenue = useMemo(
-    () => filteredOrders.reduce((sum, order) => sum + parseMonetaryValue(order.serviceValue), 0),
-    [filteredOrders],
+  const filteredExpenses = useMemo(
+    () => manualExpenses.filter((expense) => matchesPeriod(expense.createdAt)),
+    [manualExpenses, selectedPeriod, customStartDate, customEndDate],
   );
+
+  const paidOrders = useMemo(() => filteredOrders.filter(isPaidOrder), [filteredOrders]);
+
+  const serviceRevenue = paidOrders.reduce((sum, order) => sum + (order.paymentReceived ?? 0), 0);
+  const serviceCosts = paidOrders.reduce((sum, order) => sum + (order.paymentSpent ?? 0), 0);
+
+  // Todas as O.S. concluídas sem pagamento, de qualquer data: é dinheiro que ainda falta entrar.
+  const unpaidOrders = useMemo(
+    () => orders.filter((order) => order.status === 'Concluída' && !isPaidOrder(order)),
+    [orders],
+  );
+  const pendingRevenue = unpaidOrders.reduce((sum, order) => sum + (parseMoney(order.serviceValue) ?? 0), 0);
 
   const salesRevenue = useMemo(
     () => filteredSales.reduce((sum, sale) => sum + sale.total, 0),
@@ -1051,9 +1068,9 @@ export function FluxoCaixaPage() {
   );
 
   const totalEntries = salesRevenue + serviceRevenue;
-  const totalDiscounts = filteredSales.reduce((sum, sale) => sum + (sale.discount || 0), 0);
-  const totalExpenses = manualExpenses.reduce((sum, expense) => sum + expense.value, 0);
-  const netProfit = totalEntries - totalExpenses - totalDiscounts;
+  // O total da venda já vem com o desconto aplicado, por isso ele não entra nas saídas.
+  const totalExpenses = serviceCosts + filteredExpenses.reduce((sum, expense) => sum + expense.value, 0);
+  const netProfit = totalEntries - totalExpenses;
 
   const paymentBreakdown = useMemo(() => {
     const labels = ['Dinheiro', 'Pix', 'Cartão', 'Transferência'];
@@ -1084,28 +1101,35 @@ export function FluxoCaixaPage() {
       type: 'Entrada' as const,
     }));
 
-    const serviceMovements = filteredOrders.map((order) => ({
+    const serviceMovements = paidOrders.map((order) => ({
       id: order.id,
       label: `${order.client} · ${order.device}`,
-      value: parseMonetaryValue(order.serviceValue),
-      date: order.createdAt,
+      value: order.paymentReceived ?? 0,
+      date: getOrderCashDate(order),
       type: 'Serviço' as const,
     }));
 
     return [...salesMovements, ...serviceMovements]
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .sort((a, b) => (parseDate(b.date)?.getTime() ?? 0) - (parseDate(a.date)?.getTime() ?? 0))
       .slice(0, 8);
-  }, [filteredOrders, filteredSales]);
+  }, [paidOrders, filteredSales]);
+
+  const saveExpenses = (next: Expense[]) => {
+    if (!user?.id) return;
+    setManualExpenses(next);
+    void saveUserCollection(user.id, 'despesas', next);
+  };
 
   const addExpense = () => {
     const label = expenseLabel.trim();
-    const value = Number(expenseValue.replace(',', '.'));
-    if (!label || !Number.isFinite(value) || value <= 0) return;
+    const value = parseMoney(expenseValue);
+    if (!label || value === null || value <= 0) {
+      setExpenseError('Informe o nome e um valor maior que zero.');
+      return;
+    }
 
-    setManualExpenses((current) => [
-      { id: crypto.randomUUID(), label, value, type: 'Outros' },
-      ...current,
-    ]);
+    setExpenseError('');
+    saveExpenses([{ id: crypto.randomUUID(), label, value, createdAt: new Date().toISOString() }, ...manualExpenses]);
     setExpenseLabel('');
     setExpenseValue('');
   };
@@ -1179,13 +1203,13 @@ export function FluxoCaixaPage() {
         <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-4 shadow-sm dark:border-emerald-800 dark:from-emerald-950/40 dark:to-gray-900">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-300">Entradas</p>
           <p className="mt-3 text-2xl font-bold text-gray-900 dark:text-gray-100">{formatCurrency(totalEntries)}</p>
-          <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">Vendas + serviços</p>
+          <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">Vendas + serviços pagos</p>
         </div>
 
         <div className="rounded-2xl border border-red-200 bg-gradient-to-br from-red-50 to-white p-4 shadow-sm dark:border-red-800 dark:from-red-950/40 dark:to-gray-900">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-red-700 dark:text-red-300">Saídas</p>
-          <p className="mt-3 text-2xl font-bold text-gray-900 dark:text-gray-100">{formatCurrency(totalExpenses + totalDiscounts)}</p>
-          <p className="mt-2 text-xs text-red-700 dark:text-red-300">Garantias, prejuízos e descontos</p>
+          <p className="mt-3 text-2xl font-bold text-gray-900 dark:text-gray-100">{formatCurrency(totalExpenses)}</p>
+          <p className="mt-2 text-xs text-red-700 dark:text-red-300">Gastos das O.S. e despesas</p>
         </div>
 
         <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white p-4 shadow-sm dark:border-violet-800 dark:from-violet-950/40 dark:to-gray-900">
@@ -1201,10 +1225,16 @@ export function FluxoCaixaPage() {
         </div>
       </div>
 
+      {unpaidOrders.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900/40 dark:bg-amber-900/20 dark:text-amber-200">
+          <span className="font-semibold">A receber: {formatCurrency(pendingRevenue)}</span> em {unpaidOrders.length} O.S. concluída(s) sem pagamento registrado. O valor entra no caixa quando você registrar o pagamento na O.S.
+        </div>
+      )}
+
       <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
         <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-900">
           <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-base font-bold text-gray-900 dark:text-gray-100">Lucro por origem</h3>
+            <h3 className="text-base font-bold text-gray-900 dark:text-gray-100">Entradas por origem</h3>
             <span className="text-xs uppercase tracking-[0.2em] text-gray-500 dark:text-gray-400">Tempo real</span>
           </div>
 
@@ -1270,8 +1300,8 @@ export function FluxoCaixaPage() {
 
             <div className="rounded-xl border border-red-200 bg-red-50 p-3 dark:border-red-800 dark:bg-red-950/20">
               <div className="flex items-center justify-between text-sm text-red-800 dark:text-red-300">
-                <span>Descontos e perdas</span>
-                <span className="font-bold">{formatCurrency(totalExpenses + totalDiscounts)}</span>
+                <span>Saídas totais</span>
+                <span className="font-bold">{formatCurrency(totalExpenses)}</span>
               </div>
             </div>
 
@@ -1286,31 +1316,44 @@ export function FluxoCaixaPage() {
 
         <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-900">
           <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-base font-bold text-gray-900 dark:text-gray-100">Perdas / garantias</h3>
+            <h3 className="text-base font-bold text-gray-900 dark:text-gray-100">Despesas</h3>
             <span className="text-xs uppercase tracking-[0.2em] text-gray-500 dark:text-gray-400">Saídas</span>
           </div>
 
           <div className="space-y-3">
-            {manualExpenses.map((expense) => (
+            {filteredExpenses.length === 0 && (
+              <p className="text-sm text-gray-500 dark:text-gray-400">Nenhuma despesa neste período.</p>
+            )}
+            {filteredExpenses.map((expense) => (
               <div key={expense.id} className="flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-700 dark:bg-gray-800/60">
                 <div>
                   <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{expense.label}</p>
-                  <p className="text-[11px] uppercase tracking-[0.15em] text-gray-500 dark:text-gray-400">{expense.type}</p>
+                  <p className="text-[11px] uppercase tracking-[0.15em] text-gray-500 dark:text-gray-400">{parseDate(expense.createdAt)?.toLocaleDateString('pt-BR')}</p>
                 </div>
-                <span className="text-sm font-bold text-red-600 dark:text-red-400">-{formatCurrency(expense.value)}</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-red-600 dark:text-red-400">-{formatCurrency(expense.value)}</span>
+                  <button
+                    type="button"
+                    onClick={() => setExpenseToRemove(expense)}
+                    aria-label={`Excluir despesa ${expense.label}`}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-red-50 text-sm font-bold text-red-600 hover:bg-red-100 dark:border-red-800 dark:bg-red-950/30 dark:text-red-300"
+                  >
+                    ×
+                  </button>
+                </div>
               </div>
             ))}
             <div className="space-y-2 rounded-xl border border-dashed border-gray-300 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-800/60">
               <input
                 value={expenseLabel}
                 onChange={(event) => setExpenseLabel(event.target.value)}
-                placeholder="Nome da perda / garantia"
+                placeholder="Ex: Aluguel, garantia, prejuízo"
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-emerald-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
               />
               <div className="flex gap-2">
                 <input
                   value={expenseValue}
-                  onChange={(event) => setExpenseValue(event.target.value.replace(/[^0-9,.-]/g, ''))}
+                  onChange={(event) => setExpenseValue(event.target.value.replace(/[^0-9,.]/g, ''))}
                   placeholder="Valor"
                   className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-emerald-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
                 />
@@ -1319,9 +1362,10 @@ export function FluxoCaixaPage() {
                   onClick={addExpense}
                   className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
                 >
-                  Add
+                  Adicionar
                 </button>
               </div>
+              {expenseError && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{expenseError}</p>}
             </div>
           </div>
         </div>
@@ -1341,7 +1385,7 @@ export function FluxoCaixaPage() {
               <div key={`${movement.type}-${movement.id}`} className="flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-700 dark:bg-gray-800/60">
                 <div>
                   <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{movement.label}</p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">{new Date(movement.date).toLocaleString('pt-BR')}</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">{parseDate(movement.date)?.toLocaleString('pt-BR')}</p>
                 </div>
                 <div className="text-right">
                   <p className={`text-sm font-bold ${movement.type === 'Entrada' ? 'text-emerald-600 dark:text-emerald-400' : 'text-violet-600 dark:text-violet-400'}`}>
@@ -1354,6 +1398,16 @@ export function FluxoCaixaPage() {
           )}
         </div>
       </div>
+
+      {expenseToRemove && (
+        <Modal title="Confirmar exclusão" onClose={() => setExpenseToRemove(null)} size="sm">
+          <p className="text-sm text-gray-600 dark:text-gray-300">Excluir a despesa {expenseToRemove.label} de {formatCurrency(expenseToRemove.value)}?</p>
+          <div className="mt-4 flex gap-2">
+            <Button variant="secondary" onClick={() => setExpenseToRemove(null)}>Cancelar</Button>
+            <Button onClick={() => { saveExpenses(manualExpenses.filter((item) => item.id !== expenseToRemove.id)); setExpenseToRemove(null); }}>Sim, excluir</Button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

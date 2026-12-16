@@ -23,6 +23,8 @@ export interface ServiceOrder {
   paymentMethod?: string;
   paymentReceived?: number;
   paymentSpent?: number;
+  /** Data ISO em que o pagamento foi registrado. O.S. antigas não têm. */
+  paidAt?: string;
   clientId: string;
   technicianId: string;
 }

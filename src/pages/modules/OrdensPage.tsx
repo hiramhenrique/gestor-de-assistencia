@@ -18,6 +18,7 @@ import { saveOrders, subscribeOrders, type OrderPriority, type OrderStatus, type
 import { loadClients, type ClientRecord } from './clientsData';
 import { loadEmployees, type EmployeeRecord } from './employeesData';
 import { buildPublicStatusUrl, savePublicStatus } from './publicStatus';
+import { formatMoneyInput, parseMoney } from '../../utils/money';
 
 const statusStyles: Record<OrderStatus, string> = {
   'Em análise': 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400',
@@ -27,7 +28,7 @@ const statusStyles: Record<OrderStatus, string> = {
   Concluída: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
 };
 
-const emptyDraft = {
+const createEmptyDraft = () => ({
   clientId: '',
   client: '',
   phone: '',
@@ -45,7 +46,7 @@ const emptyDraft = {
   usedParts: '',
   observations: '',
   serviceValue: '',
-};
+});
 
 interface OrdensPageProps {
   onNavigate?: (module: ModuleId) => void;
@@ -65,10 +66,11 @@ export default function OrdensPage({ onNavigate }: OrdensPageProps) {
   const [printTarget, setPrintTarget] = useState<ServiceOrder | null>(null);
   const [paymentTarget, setPaymentTarget] = useState<ServiceOrder | null>(null);
   const [paymentDraft, setPaymentDraft] = useState({ method: 'Dinheiro', received: '', spent: '' });
+  const [paymentError, setPaymentError] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'todos' | OrderStatus>('todos');
   const [priorityFilter, setPriorityFilter] = useState<'todos' | OrderPriority>('todos');
-  const [draft, setDraft] = useState(emptyDraft);
+  const [draft, setDraft] = useState(createEmptyDraft);
   const [clients, setClients] = useState<ClientRecord[]>([]);
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
 
@@ -130,6 +132,7 @@ export default function OrdensPage({ onNavigate }: OrdensPageProps) {
         paymentMethod: undefined,
         paymentReceived: undefined,
         paymentSpent: undefined,
+        paidAt: undefined,
       };
     }
 
@@ -138,6 +141,7 @@ export default function OrdensPage({ onNavigate }: OrdensPageProps) {
         paymentMethod: currentOrder.paymentMethod,
         paymentReceived: currentOrder.paymentReceived,
         paymentSpent: currentOrder.paymentSpent,
+        paidAt: currentOrder.paidAt,
       };
     }
 
@@ -145,21 +149,28 @@ export default function OrdensPage({ onNavigate }: OrdensPageProps) {
       paymentMethod: undefined,
       paymentReceived: undefined,
       paymentSpent: undefined,
+      paidAt: undefined,
     };
   };
 
   const handleRegisterPayment = async () => {
     if (!paymentTarget || !user?.id) return;
 
-    const parsedReceived = Number(String(paymentDraft.received).replace(/[R$\s.]/g, '').replace(',', '.'));
-    const parsedSpent = Number(String(paymentDraft.spent).replace(/[R$\s.]/g, '').replace(',', '.'));
+    const received = parseMoney(paymentDraft.received);
+    const spent = paymentDraft.spent.trim() ? parseMoney(paymentDraft.spent) : 0;
+    if (received === null || received < 0 || spent === null || spent < 0) {
+      setPaymentError(received === null || received < 0 ? 'Informe o valor recebido. Ex: 280,00' : 'Valor gasto inválido. Ex: 180,00');
+      return;
+    }
 
     const nextOrders = orders.map((order) => order.id === paymentTarget.id
       ? {
           ...order,
           paymentMethod: paymentDraft.method,
-          paymentReceived: Number.isFinite(parsedReceived) ? parsedReceived : 0,
-          paymentSpent: Number.isFinite(parsedSpent) ? parsedSpent : 0,
+          paymentReceived: received,
+          paymentSpent: spent,
+          // O.S. paga antes deste campo existir continua na data em que já aparecia no caixa.
+          paidAt: order.paidAt ?? (order.paymentReceived === undefined ? new Date().toISOString() : undefined),
         }
       : order,
     );
@@ -193,11 +204,12 @@ export default function OrdensPage({ onNavigate }: OrdensPageProps) {
       warranty: draft.warranty || 'Sem garantia',
       usedParts: draft.usedParts.split(',').map((part) => part.trim()).filter(Boolean),
       observations: draft.observations || 'Nenhuma observação.',
-      createdAt: `${new Date().toLocaleDateString('pt-BR')} ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`,
+      createdAt: (isEditing && selectedOrder?.createdAt) || `${new Date().toLocaleDateString('pt-BR')} ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`,
       serviceValue: draft.serviceValue || 'R$ 0,00',
       paymentMethod: paymentState.paymentMethod,
       paymentReceived: paymentState.paymentReceived,
       paymentSpent: paymentState.paymentSpent,
+      paidAt: paymentState.paidAt,
       clientId: selectedClient?.id || draft.clientId || '',
       technicianId: selectedEmployee?.id || draft.technicianId || '',
     };
@@ -235,25 +247,25 @@ export default function OrdensPage({ onNavigate }: OrdensPageProps) {
       }
 
       if (savedOrderId) {
-        try {
-          await savePublicStatus({
-            statusId: baseOrder.publicStatusId,
-            orderId: savedOrderId,
-            client: baseOrder.client,
-            device: baseOrder.device,
-            phone: baseOrder.phone,
-            status: baseOrder.status,
-            updatedAt: new Date().toISOString(),
-            shareUrl: buildPublicStatusUrl(baseOrder.publicStatusId || savedOrderId, savedOrderId),
-          });
-        } catch (statusError) {
+        // Sem await: sem internet o Firestore nunca responde, e a janela ficaria aberta
+        // com a O.S. já salva, levando a cadastros duplicados.
+        void savePublicStatus({
+          statusId: baseOrder.publicStatusId,
+          orderId: savedOrderId,
+          client: baseOrder.client,
+          device: baseOrder.device,
+          phone: baseOrder.phone,
+          status: baseOrder.status,
+          updatedAt: new Date().toISOString(),
+          shareUrl: buildPublicStatusUrl(baseOrder.publicStatusId || savedOrderId, savedOrderId),
+        }).catch((statusError) => {
           console.error('Erro ao salvar status público da ordem:', statusError);
-        }
+        });
       }
     } finally {
       setShowForm(false);
       setIsEditing(false);
-      setDraft(emptyDraft);
+      setDraft(createEmptyDraft());
     }
   };
 
@@ -408,7 +420,7 @@ return (
             <h2 className="mt-1 text-xl font-bold text-gray-900 dark:text-gray-100">Gestão rápida da assistência</h2>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => { setShowForm(true); setShowSearch(false); setShowDeleteConfirm(false); }}>
+            <Button onClick={() => { setDraft(createEmptyDraft()); setIsEditing(false); setShowDetailsModal(false); setShowForm(true); setShowSearch(false); setShowDeleteConfirm(false); }}>
               <PlusCircle className="h-4 w-4" /> Nova O.S.
             </Button>
             <Button variant="secondary" onClick={() => { setShowSearch((value) => !value); setShowForm(false); }}>
@@ -544,11 +556,12 @@ return (
                               <button
                                 type="button"
                                 onClick={() => {
+                                  setPaymentError('');
                                   setPaymentTarget(order);
                                   setPaymentDraft({
                                     method: order.paymentMethod || 'Dinheiro',
-                                    received: order.paymentReceived !== undefined ? String(order.paymentReceived) : '',
-                                    spent: order.paymentSpent !== undefined ? String(order.paymentSpent) : '',
+                                    received: order.paymentReceived !== undefined ? formatMoneyInput(order.paymentReceived) : '',
+                                    spent: order.paymentSpent !== undefined ? formatMoneyInput(order.paymentSpent) : '',
                                   });
                                   setShowPaymentModal(true);
                                 }}
@@ -583,7 +596,7 @@ return (
           )}
 
           {showForm ? (
-            <Modal title={isEditing ? 'Editar Ordem de Serviço' : 'Nova Ordem de Serviço'} onClose={() => { setShowForm(false); setIsEditing(false); setDraft(emptyDraft); }} size="md">
+            <Modal title={isEditing ? 'Editar Ordem de Serviço' : 'Nova Ordem de Serviço'} onClose={() => { setShowForm(false); setIsEditing(false); setDraft(createEmptyDraft()); }} size="md">
               <form className="space-y-3" onSubmit={handleCreateOrder}>
                 <div className="grid gap-3 md:grid-cols-2">
                   <label className="text-sm text-gray-600 dark:text-gray-300">
@@ -693,7 +706,7 @@ return (
                 </label>
                 <div className="flex gap-2">
                   <Button type="submit">{isEditing ? 'Salvar alterações' : 'Salvar O.S.'}</Button>
-                  <Button type="button" variant="secondary" onClick={() => { setShowForm(false); setIsEditing(false); setDraft(emptyDraft); }}>Cancelar</Button>
+                  <Button type="button" variant="secondary" onClick={() => { setShowForm(false); setIsEditing(false); setDraft(createEmptyDraft()); }}>Cancelar</Button>
                 </div>
               </form>
             </Modal>
@@ -799,6 +812,8 @@ return (
                     />
                   </label>
                 </div>
+
+                {paymentError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{paymentError}</p>}
 
                 <div className="flex gap-2 pt-2">
                   <Button variant="secondary" onClick={() => { setShowPaymentModal(false); setPaymentTarget(null); setPaymentDraft({ method: 'Dinheiro', received: '', spent: '' }); }}>Cancelar</Button>

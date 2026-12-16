@@ -4,6 +4,7 @@ import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
 import { useAuth } from '../../contexts/AuthContext';
 import { getWhatsAppTarget } from '../../utils/masks';
+import { formatMoneyInput, parseMoney } from '../../utils/money';
 import { loadClients, type ClientRecord } from './clientsData';
 import { loadOrcamentos, saveOrcamentos, type BudgetCategory, type BudgetItem } from './orcamentosData';
 
@@ -92,7 +93,8 @@ export default function OrcamentosPage() {
   };
 
   const handleSaveItem = async () => {
-    if (!draft.model.trim() || !draft.value) return;
+    const value = parseMoney(draft.value);
+    if (!draft.model.trim() || value === null) return;
 
     if (editingItemId) {
       const next = items.map((item) =>
@@ -100,7 +102,7 @@ export default function OrcamentosPage() {
           ? {
               ...item,
               model: draft.model.trim(),
-              value: Number(draft.value),
+              value,
               quality: draft.quality,
               observations: requiresObservations ? draft.observations.trim() : '',
             }
@@ -118,7 +120,7 @@ export default function OrcamentosPage() {
       id: `BQ-${Date.now()}`,
       category: activeCategory,
       model: draft.model.trim(),
-      value: Number(draft.value),
+      value,
       quality: draft.quality,
       observations: requiresObservations ? draft.observations.trim() : '',
     };
@@ -133,7 +135,7 @@ export default function OrcamentosPage() {
   const openEditModal = (item: BudgetItem) => {
     setEditingItemId(item.id);
     setActiveCategory(item.category);
-    setDraft({ model: item.model, value: String(item.value), quality: item.quality, observations: item.observations || '' });
+    setDraft({ model: item.model, value: formatMoneyInput(item.value), quality: item.quality, observations: item.observations || '' });
     setShowModal(true);
   };
 
@@ -384,12 +386,12 @@ export default function OrcamentosPage() {
             <label className="block">
               <span className="mb-1 block font-medium">Valor</span>
               <input
-                type="number"
-                min="0"
+                type="text"
+                inputMode="decimal"
                 value={draft.value}
-                onChange={(event) => setDraft((current) => ({ ...current, value: event.target.value }))}
+                onChange={(event) => setDraft((current) => ({ ...current, value: event.target.value.replace(/[^0-9.,]/g, '') }))}
                 className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-violet-400 dark:border-gray-700 dark:bg-gray-800"
-                placeholder="0"
+                placeholder="Ex: 149,90"
               />
             </label>
             <label className="block">

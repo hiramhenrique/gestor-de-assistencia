@@ -7,6 +7,7 @@
     "dev": "vite --open",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "node --test tests/utils.test.ts",
     "preview": "vite preview",
     "setup:firebase": "node scripts/setup-firebase.mjs"
   },

@@ -4,6 +4,7 @@ import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
 import { useAuth } from '../../contexts/AuthContext';
 import { normalizePhone } from '../../utils/masks';
+import { nextId } from '../../utils/ids';
 import { initialEmployees, loadEmployees, saveEmployees, type EmployeeRecord } from './employeesData';
 
 export default function FuncionariosPage() {
@@ -44,7 +45,7 @@ export default function FuncionariosPage() {
       await saveEmployees(user?.id, updated);
     } else {
       const newEmployee: EmployeeRecord = {
-        id: `FUN-${String(employees.length + 1).padStart(3, '0')}`,
+        id: nextId('FUN', employees),
         name: draft.name || 'Funcionário sem nome',
         role: draft.role || 'Cargo não informado',
         phone: draft.phone || 'Não informado',
